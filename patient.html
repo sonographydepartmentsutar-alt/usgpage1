@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Your ultrasound images</title>
+<style>
+body{margin:0;font-family:Arial,Helvetica,sans-serif;background:#0d1b2a;color:#e8eef5}
+.w{max-width:760px;margin:0 auto;padding:16px}h1{font-size:20px;margin:8px 0;color:#00b4d8}
+.box{background:#13263a;border-radius:12px;padding:16px;margin:12px 0}
+.warn{background:#3b2a05;border:2px solid #f4a300;color:#ffe6a8}.bad{background:#3b0d0d;border:2px solid #e74c3c;color:#ffd0cc}
+input[type=tel],input[type=password]{width:100%;box-sizing:border-box;padding:14px;font-size:18px;border-radius:8px;border:1px solid #2c3e50;background:#0b1622;color:#fff;margin:6px 0 12px}
+button{background:#27ae60;color:#fff;border:0;border-radius:8px;padding:14px 20px;font-size:17px;font-weight:bold;width:100%;margin-top:6px}
+button:disabled{background:#4a5568}.s{font-size:13px;color:#9fb3c8}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.g div{background:#0b1622;border-radius:8px;padding:6px;text-align:center}.g img{width:100%;border-radius:6px}.g button{padding:8px;font-size:14px}
+li{margin:6px 0}
+</style></head><body><div class="w"><h1>&#128203; Your ultrasound images</h1><div id="app"><div class="box">Loading…</div></div></div>
+<script>
+"use strict";
+const SCRIPT_URL="__SCRIPT_URL__";               // filled in by the dashboard (Cloud settings > Create patient page file)
+const $=i=>document.getElementById(i);
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fd=ms=>{const d=new Date(ms);return String(d.getDate()).padStart(2,"0")+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+d.getFullYear()};
+async function api(b){
+  const r=await fetch(SCRIPT_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(b),credentials:"omit",redirect:"follow"});
+  const t=await r.text();
+  try{return JSON.parse(t)}catch(e){
+    throw new Error("The Google script returned a web page instead of data (HTTP "+r.status+"): "+t.replace(/<[^>]*>/g," ").replace(/\s+/g," ").trim().slice(0,90)+" - the script deployment must be: Execute as Me, Access Anyone, using its latest version")}
+}
+function blobUrl(b64,mime){const bin=atob(b64),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);return URL.createObjectURL(new Blob([a],{type:mime}))}
+function save(name,url){const a=document.createElement("a");a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove()}
+let I=null,S=null;
+async function boot(){
+  const t=(new URLSearchParams(location.search).get("t")||"").replace(/[^a-f0-9]/g,"");
+  const a=$("app");
+  try{I=await api({action:"info",token:t})}catch(e){a.innerHTML='<div class="box bad"><b>Could not reach the server.</b><br>Please check your internet connection and open the link again.<div class="s" style="margin-top:10px;word-break:break-all">Technical detail for the clinic: '+esc(e.message||e)+'<br>Script: '+esc(SCRIPT_URL.slice(0,60))+'…'+esc(SCRIPT_URL.slice(-12))+'</div></div>';return}
+  if(I&&I.ok===false){a.innerHTML='<div class="box bad"><b>The clinic server refused the request.</b><div class="s">'+esc(I.error||"")+(I.error==="unauthorised"?" - the Google script is an OLD version: open Apps Script > Deploy > Manage deployments > pencil > New version > Deploy":"")+'</div></div>';return}
+  if(!I.valid){a.innerHTML='<div class="box bad"><b>This link is invalid, has expired, or the images are still being uploaded.</b><br>If the report was issued just now, please try again in a few minutes. Images are deleted automatically when the link expires. Please contact '+esc(I.clinic||"the clinic")+(I.phone?" ("+esc(I.phone)+")":"")+" if you need them again.</div>";return}
+  a.innerHTML='<div class="box warn"><b>&#9888; PRIVACY NOTICE - PLEASE READ</b><ul>'
+   +'<li>These images are the <b>confidential medical record of the patient named in the report</b> ('+esc(I.masked)+').</li>'
+   +'<li><b>Only the patient herself</b> (or her legal guardian) may open and download them. Do not forward this link or the images to anyone else, and do not post them on social media.</li>'
+   +'<li>Using ultrasound images to find out or disclose the sex of the baby is a punishable offence under the PC-PNDT Act, 1994.</li>'
+   +'<li>Misuse of personal data can attract penalties under the Digital Personal Data Protection Act, 2023.</li>'
+   +'<li>This link works until <b>'+fd(I.exp)+'</b>. After that the images are deleted from our server automatically - please download them now and keep them safe.</li></ul>'
+   +'<label><input type="checkbox" id="ok"> I am the patient (or her legal guardian) and I accept the above.</label></div>'
+   +'<div class="box"><b>Second verification</b><div class="s">Enter the details registered with the clinic.</div>'
+   +(I.mob?'<label>Registered mobile number (10 digits)</label><input type="tel" id="m" maxlength="10" inputmode="numeric" autocomplete="off">':'')
+   +(I.pin?'<label>PIN given by the clinic</label><input type="password" id="p" inputmode="numeric" autocomplete="off">':'')
+   +'<button id="go" disabled>Verify and open images</button><div id="e" class="s" style="color:#ff8a80;margin-top:8px"></div></div>';
+  $("ok").onchange=function(){$("go").disabled=!this.checked};
+  $("go").onclick=async function(){
+    const b=this;b.disabled=true;$("e").textContent="Checking...";
+    try{const r=await api({action:"verify",token:t,mobile:I.mob?$("m").value:"",pin:I.pin?$("p").value:""});
+      if(!r.ok){$("e").textContent=r.error;b.disabled=false;return}S=r;show()}
+    catch(x){$("e").textContent="Network error - please try again.";b.disabled=false}};
+}
+function show(){
+  const a=$("app");
+  a.innerHTML='<div class="box"><b>'+esc(S.name)+'</b><div class="s">Available until '+fd(S.exp)+'. Tap Download on each image.</div><button id="all">Download all</button></div><div class="g" id="g"></div>';
+  if(!S.files.length){$("g").outerHTML='<div class="box warn"><b>No images found yet.</b><br>They may still be uploading from the clinic. Please wait a few minutes and open the link again. If this continues, contact '+esc(I.clinic||"the clinic")+'.</div>';$("all").style.display="none";return}
+  const g=$("g"),L=S.files.map(f=>{const d=document.createElement("div");d.innerHTML='<div class="s">Loading...</div>';g.appendChild(d);return{f,d}});
+  async function load(it){
+    it.d.innerHTML='<div class="s">Loading...</div>';
+    try{const r=await api({action:"image",session:S.session,id:it.f.id});
+      if(!r.ok){fail(it,r.error);return}
+      it.url=blobUrl(r.b64,r.mime);it.name=r.name;
+      it.d.innerHTML='<img src="'+it.url+'"><button>Download</button>';
+      it.d.querySelector("button").onclick=()=>save(it.name,it.url);
+    }catch(e){fail(it,e.message||"network error")}}
+  function fail(it,msg){it.d.innerHTML='<div class="s" style="color:#ff8a80">'+esc(msg)+'</div><button>Retry</button>';it.d.querySelector("button").onclick=()=>load(it)}
+  (async()=>{for(const it of L){await load(it)}})();
+  $("all").onclick=()=>{let k=0;(function t(){while(k<L.length&&!L[k].url)k++;if(k>=L.length)return;save(L[k].name,L[k].url);k++;setTimeout(t,700)})()};
+}
+boot();
+</script></body></html>
